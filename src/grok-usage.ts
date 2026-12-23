@@ -1,4 +1,4 @@
-import { execFile as execFileCallback } from "node:child_process";
+import { exec, execFile as execFileCallback } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { promisify } from "node:util";
@@ -9,6 +9,7 @@ import type {
 } from "@get-bb/plugin-sdk/provider-bridge";
 
 const execFile = promisify(execFileCallback);
+const execCommand = promisify(exec);
 const BILLING_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 const SETTINGS_URL = "https://cli-chat-proxy.grok.com/v1/settings";
 const LOGIN_COMMAND = "grok login";
@@ -88,10 +89,18 @@ async function readCredential(): Promise<GrokCredential | null> {
 
 async function readExecutableVersion(command: string): Promise<string | null> {
   try {
-    const result = await execFile(command, ["--version"], {
-      timeout: 2_500,
-      maxBuffer: 16 * 1024,
-    });
+    // On Windows, `grok` is usually an npm shim (grok.cmd), which execFile
+    // cannot launch directly without a shell.
+    const result = process.platform === "win32"
+      ? await execCommand(`"${command}" --version`, {
+          timeout: 2_500,
+          maxBuffer: 16 * 1024,
+          windowsHide: true,
+        })
+      : await execFile(command, ["--version"], {
+          timeout: 2_500,
+          maxBuffer: 16 * 1024,
+        });
     const match = result.stdout.match(/\bgrok\s+([\w.-]+)/i);
     return match?.[1] ?? result.stdout.trim().split(/\s+/)[0] ?? null;
   } catch {
